@@ -58,6 +58,18 @@ def successful_digest(run_id, lock):
         raise RuntimeError("Cannot identify a unique published digest from successful build logs")
     return f"{REGISTRY}@{digests.pop()}"
 
+def persist_pin(image):
+    # Compose's local .env contains only deployment overrides, not Hermes credentials.
+    target = ROOT / ".env"
+    lines = target.read_text().splitlines() if target.exists() else []
+    lines = [line for line in lines if not line.startswith(("HERMES_IMAGE=", "HERMES_DATA_DIR="))]
+    lines.extend((f"HERMES_IMAGE={image}", f"HERMES_DATA_DIR={DATA}"))
+    temporary = ROOT / ".env.rollout-tmp"
+    temporary.write_text("\n".join(lines) + "\n")
+    temporary.chmod(0o600)
+    temporary.replace(target)
+    (ROOT / "deployed-image.txt").write_text(image + "\n")
+
 def verify_running(lock):
     for _ in range(24):
         try:
@@ -110,6 +122,7 @@ def main():
         old_image = value(["docker", "inspect", NAME, "--format", "{{.Config.Image}}"])
         if old_image == ref and value(["docker", "inspect", NAME, "--format", "{{.State.Status}}"]) == "running":
             verify_running(lock)
+            persist_pin(ref)
             print("Already deployed; no restart needed.")
             return
         project = value(["docker", "inspect", NAME, "--format", '{{index .Config.Labels "com.docker.compose.project"}}'])
@@ -132,7 +145,7 @@ def main():
                 moved = True
             compose(ref, "up", "-d", "--no-build", "--pull", "never")
             verify_running(lock)
-            (ROOT / "deployed-image.txt").write_text(ref + "\n")
+            persist_pin(ref)
             print(f"DEPLOYED {ref}; local private backup: {backup}")
             if moved:
                 print(f"Previous container preserved, stopped: {rollback}")

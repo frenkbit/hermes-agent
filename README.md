@@ -33,3 +33,7 @@ and creates a private local data backup before starting the Compose service.
 It does not delete images or volumes, install a timer, or require SSH access
 from GitHub. Authentication to private GHCR packages must be configured locally
 through an approved package-read credential; do not put tokens in Git.
+
+Successful rollout writes a local, non-versioned `.env` with the deployed image digest
+so subsequent Compose commands keep the verified image. Hermes credentials
+remain in the protected data directory.
