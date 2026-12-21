@@ -38,14 +38,33 @@ Successful rollout writes a local, non-versioned `.env` with the deployed image 
 so subsequent Compose commands keep the verified image. Hermes credentials
 remain in the protected data directory.
 
-## Private Webapp access
+## HTTPS Webapp with local MFA
 
-The runtime config in `/opt/data/config.yaml` enables the Webapp on port 9120
-with `public_url: http://localhost:9120`. The basic sign-in provider is only
-used behind an authenticated SSH tunnel; do not expose it directly on the
-Internet. Create or change the password with `hermes webapp password` inside
-the container and restart it. All credentials stay on the VPS.
+The Hermes Webapp is served at `https://hermes.nacchia.it` by host nginx
+using a Let's Encrypt certificate renewed by Certbot. Both Hermes (9120)
+and Authelia (9091) publish only to host loopback. `nginx-hermes.nacchia.it.conf`
+is the deployed vhost (certificate files must already exist).
 
-For a public HTTPS hostname, configure a supported OAuth or OIDC provider,
-verify DNS and TLS, update the runtime public URL, and only then enable a
-reverse proxy. No anonymous or password-only public access.
+Authelia 4.39.28 is pinned by digest in Compose and provides the only Hermes
+OIDC sign-in method. The client `hermes-webapp` requires S256 PKCE and
+`two_factor` authorization; its only redirect URI is the Hermes callback.
+The local identity store has a single owner `admin`, and its TOTP credential
+must be enrolled in an authenticator app. No Nous account is required.
+
+The runtime Authelia config, user database, signing key, encryption keys,
+SQLite database, and enrollment materials remain private on the VPS. The
+configuration example contains placeholders and is not directly runnable.
+Provide the real config and user database in `/opt/hermes-agent/auth`,
+owned by UID/GID 10001, with restrictive permissions. The private root-only
+files in the deployment directory contain initial login/enrollment material.
+Back up the identity directory and Hermes data separately, and do not add
+any credentials, tokens, private keys or TOTP seeds to Git.
+
+Runtime Hermes settings in `/opt/data/config.yaml`: enabled webapp,
+`host: 0.0.0.0`, port 9120, public URL `https://hermes.nacchia.it`, and
+`dashboard.oauth.provider: self-hosted` with issuer
+`https://hermes.nacchia.it/authelia`, client ID `hermes-webapp`, scopes
+`openid profile email`. Only the host bridge gateway IP is a trusted proxy;
+password-only and session-token providers are disabled. Keep the public
+proxy closed until checking `auth_required: true` and exactly
+`auth_providers: [self-hosted]` in `/api/status`.

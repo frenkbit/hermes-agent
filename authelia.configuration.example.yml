@@ -1,0 +1,109 @@
+{
+  "server": {
+    "address": "tcp://0.0.0.0:9091/authelia",
+    "disable_healthcheck": true
+  },
+  "log": {
+    "level": "info"
+  },
+  "totp": {
+    "issuer": "Hermes nacchia.it",
+    "algorithm": "SHA1",
+    "digits": 6,
+    "period": 30
+  },
+  "identity_validation": {
+    "reset_password": {
+      "jwt_secret": "REPLACE_WITH_RANDOM_JWT_SECRET"
+    }
+  },
+  "authentication_backend": {
+    "password_reset": {
+      "disable": true
+    },
+    "file": {
+      "path": "/config/users_database.yml"
+    }
+  },
+  "access_control": {
+    "default_policy": "deny",
+    "rules": [
+      {
+        "domain": "hermes.nacchia.it",
+        "policy": "two_factor",
+        "subject": [
+          "user:admin"
+        ]
+      }
+    ]
+  },
+  "session": {
+    "secret": "REPLACE_WITH_RANDOM_SESSION_SECRET",
+    "name": "hermes_authelia_session",
+    "expiration": "1h",
+    "inactivity": "10m",
+    "cookies": [
+      {
+        "domain": "hermes.nacchia.it",
+        "authelia_url": "https://hermes.nacchia.it/authelia",
+        "default_redirection_url": "https://hermes.nacchia.it/"
+      }
+    ]
+  },
+  "regulation": {
+    "max_retries": 5,
+    "find_time": "2m",
+    "ban_time": "15m"
+  },
+  "storage": {
+    "encryption_key": "REPLACE_WITH_RANDOM_STORAGE_KEY",
+    "local": {
+      "path": "/config/db.sqlite3"
+    }
+  },
+  "notifier": {
+    "filesystem": {
+      "filename": "/config/notification.txt"
+    }
+  },
+  "identity_providers": {
+    "oidc": {
+      "hmac_secret": "REPLACE_WITH_RANDOM_OIDC_HMAC_SECRET",
+      "jwks": [
+        {
+          "algorithm": "RS256",
+          "use": "sig",
+          "key_id": "hermes-rs256",
+          "key": "REPLACE_WITH_PEM_RSA_PRIVATE_KEY"
+        }
+      ],
+      "enforce_pkce": "always",
+      "clients": [
+        {
+          "client_id": "hermes-webapp",
+          "client_name": "Hermes",
+          "public": true,
+          "authorization_policy": "two_factor",
+          "require_pkce": true,
+          "pkce_challenge_method": "S256",
+          "redirect_uris": [
+            "https://hermes.nacchia.it/auth/callback"
+          ],
+          "scopes": [
+            "openid",
+            "profile",
+            "email"
+          ],
+          "grant_types": [
+            "authorization_code"
+          ],
+          "response_types": [
+            "code"
+          ],
+          "token_endpoint_auth_method": "none",
+          "consent_mode": "explicit"
+        }
+      ]
+    }
+  }
+}

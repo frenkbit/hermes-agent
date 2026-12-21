@@ -27,3 +27,36 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+  auth:
+    image: ghcr.io/authelia/authelia@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
+    container_name: hermes-auth
+    restart: unless-stopped
+    entrypoint: ["authelia"]
+    command: ["--config", "/config/configuration.yml"]
+    user: "10001:10001"
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:9091:9091"
+    mem_limit: 256m
+    memswap_limit: 384m
+    cpus: 0.30
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    healthcheck:
+      disable: true
+    volumes:
+      - type: bind
+        source: /opt/hermes-agent/auth
+        target: /config
+        bind:
+          create_host_path: false
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
