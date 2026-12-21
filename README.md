@@ -3,9 +3,9 @@
 This independent branch contains only deployment metadata. The upstream-tracking
 `main` branch and release-pinned `production` branch remain unchanged.
 
-- `docker-compose.yml` reproduces the current isolated VPS container with no
-  public ports. The default digest refers to the verified upstream image used
-  before the first fork build. It deliberately does not start the gateway.
+- `docker-compose.yml` runs the gateway with the verified fork build and
+  publishes the Webapp only on host loopback (`127.0.0.1:9120`). No Webapp
+  port is exposed publicly.
 - `release.json` pins the exact production source. The build refuses an
   incorrect production ref and verifies the architecture, install stamp and CLI
   before publishing to GHCR. No server credentials are used.
@@ -37,3 +37,15 @@ through an approved package-read credential; do not put tokens in Git.
 Successful rollout writes a local, non-versioned `.env` with the deployed image digest
 so subsequent Compose commands keep the verified image. Hermes credentials
 remain in the protected data directory.
+
+## Private Webapp access
+
+The runtime config in `/opt/data/config.yaml` enables the Webapp on port 9120
+with `public_url: http://localhost:9120`. The basic sign-in provider is only
+used behind an authenticated SSH tunnel; do not expose it directly on the
+Internet. Create or change the password with `hermes webapp password` inside
+the container and restart it. All credentials stay on the VPS.
+
+For a public HTTPS hostname, configure a supported OAuth or OIDC provider,
+verify DNS and TLS, update the runtime public URL, and only then enable a
+reverse proxy. No anonymous or password-only public access.

@@ -1,13 +1,15 @@
 # Deployment manifest; no secrets or runtime data are stored here.
-# The default image is the verified, currently installed upstream digest.
+# Default image is the verified fork build currently deployed on the VPS.
 name: hermes-agent
 services:
   hermes:
-    image: ${HERMES_IMAGE:-nousresearch/hermes-agent@sha256:af1611237ddaaa744f9f1f2633174f133f5992baf0a770b5fc4c312b4d4f2b36}
+    image: ${HERMES_IMAGE:-ghcr.io/frenkbit/hermes-agent@sha256:650cd4f896c9dd59bc76ba0707d0d54d0388c4c49a4c5b4b0c3b484c06038762}
     container_name: hermes-agent
     restart: unless-stopped
-    command: ["sleep", "infinity"]
+    command: ["gateway", "run"]
     network_mode: bridge
+    ports:
+      - "127.0.0.1:9120:9120"
     mem_limit: 1g
     memswap_limit: 1536m
     cpus: 0.60
