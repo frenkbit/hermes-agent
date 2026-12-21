@@ -20,3 +20,16 @@ This independent branch contains only deployment metadata. The upstream-tracking
   docker run, not Compose).
 - Standard GitHub-hosted Linux runner, amd64 only. No VPS build, SSH access,
   self-hosted runner, deployment automation, or additional services are required.
+
+## Controlled VPS rollout
+
+The `deploy.py` utility pulls only the digest recovered from a successful
+GitHub Actions build whose release lock matches the current production commit.
+Use `python3 deploy.py --run-id RUN_ID` for a no-change preflight. Use
+`--apply` only after explicitly approving the run. The guard keeps the existing
+container untouched until publication and disk checks pass. An initial rollout
+preserves the old container in a stopped rollback slot, retains the old image,
+and creates a private local data backup before starting the Compose service.
+It does not delete images or volumes, install a timer, or require SSH access
+from GitHub. Authentication to private GHCR packages must be configured locally
+through an approved package-read credential; do not put tokens in Git.
