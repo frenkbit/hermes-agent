@@ -1,0 +1,104 @@
+name: Build approved Hermes image
+on:
+  push:
+    branches: [deployment]
+    paths:
+      - release.json
+      - docker-compose.yml
+      - .github/workflows/build-hermes.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: hermes-deployment
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'frenkbit/hermes-agent' && github.ref == 'refs/heads/deployment'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      IMAGE: ghcr.io/frenkbit/hermes-agent
+    steps:
+      - name: Checkout deployment manifest
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: deployment
+          persist-credentials: false
+      - name: Validate release lock and Compose
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(jq -er '.commit | select(test("^[0-9a-f]{40}$"))' deployment/release.json)"
+          version="$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' deployment/release.json)"
+          test "$(jq -r '.platform' deployment/release.json)" = "linux/amd64"
+          production="$(git ls-remote https://github.com/frenkbit/hermes-agent.git refs/heads/production | cut -f1)"
+          test "$production" = "$commit" || { echo "::error::Release lock differs from the production branch"; exit 1; }
+          docker compose -f deployment/docker-compose.yml config --quiet
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Checkout exact approved Hermes source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ steps.release.outputs.commit }}
+          path: source
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+      - name: Stamp approved source and verify build context
+        working-directory: source
+        env:
+          SOURCE_COMMIT: ${{ steps.release.outputs.commit }}
+          SOURCE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          python3 scripts/write_install_stamp.py --output install-stamp.json \
+            --distribution docker --update-mechanism external --source ci \
+            --commit "$SOURCE_COMMIT" --branch production \
+            --base-version "$SOURCE_VERSION" --display-version "$SOURCE_VERSION" --distance 0
+          python3 scripts/ci/check_profile_archive_boundary.py
+          df -h /
+      - name: Build linux/amd64 image on GitHub runner
+        working-directory: source
+        env:
+          SOURCE_COMMIT: ${{ steps.release.outputs.commit }}
+          SOURCE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 \
+            --build-arg HERMES_BOT_DESKTOP=0 \
+            --label "org.opencontainers.image.source=https://github.com/frenkbit/hermes-agent" \
+            --label "org.opencontainers.image.revision=$SOURCE_COMMIT" \
+            --label "org.opencontainers.image.version=$SOURCE_VERSION" \
+            --tag "$IMAGE:sha-$SOURCE_COMMIT" .
+      - name: Verify architecture and embedded release before publishing
+        env:
+          SOURCE_COMMIT: ${{ steps.release.outputs.commit }}
+          SOURCE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          ref="$IMAGE:sha-$SOURCE_COMMIT"
+          test "$(docker image inspect "$ref" --format '{{.Os}}/{{.Architecture}}')" = "linux/amd64"
+          docker run --rm --network none --entrypoint python "$ref" -c \
+            'import json,sys; p=json.load(open("/opt/hermes/install-stamp.json")); assert p["commit"]==sys.argv[1] and p["baseVersion"]==sys.argv[2],p; print(p["commit"],p["baseVersion"])' \
+            "$SOURCE_COMMIT" "$SOURCE_VERSION"
+          docker run --rm --network none --user 10000:10000 \
+            --entrypoint /opt/hermes/.venv/bin/hermes "$ref" --version
+      - name: Publish verified image to GitHub Container Registry
+        env:
+          SOURCE_COMMIT: ${{ steps.release.outputs.commit }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ref="$IMAGE:sha-$SOURCE_COMMIT"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$ref" | tee "$RUNNER_TEMP/hermes-push.log"
+          digest="$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/hermes-push.log" | tail -1)"
+          test -n "$digest"
+          printf 'Image: %s@%s\nSource commit: %s\n' "$IMAGE" "$digest" "$SOURCE_COMMIT" >> "$GITHUB_STEP_SUMMARY"
+          docker logout ghcr.io
